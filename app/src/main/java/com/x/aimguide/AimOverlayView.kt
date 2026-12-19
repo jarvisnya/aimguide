@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
-import kotlin.math.hypot
 
 /**
  * Window PASIF layar penuh: hanya menggambar, tembus sentuh
@@ -16,6 +15,7 @@ import kotlin.math.hypot
  * jadi game di bawah tetap dapat semua tap dan drag.
  *
  * Menggambar:
+ *  - persegi meja (gaya crop foto) + 6 mulut pocket hasil turunan
  *  - garis bidik C -> ghost, diperpanjang sampai rail ("long line")
  *  - lingkaran ghost = titik perhentian bidik
  *  - jalur target -> pocket
@@ -30,6 +30,9 @@ class AimOverlayView(c: Context) : View(c) {
     var show: Boolean = true
         set(v) { field = v; invalidate() }
 
+    /** Sorot pocket yang sedang dipakai, lebih besar dari yang lain. */
+    var showPocketLabels: Boolean = true
+
     private val aimLine = Paint().apply {
         color = Color.parseColor("#00E676"); strokeWidth = 6f
         style = Paint.Style.STROKE; isAntiAlias = true
@@ -43,11 +46,6 @@ class AimOverlayView(c: Context) : View(c) {
         color = Color.parseColor("#FFC400"); strokeWidth = 4f
         style = Paint.Style.STROKE; isAntiAlias = true
     }
-    private val tangentLine = Paint().apply {
-        color = Color.parseColor("#66FFFFFF"); strokeWidth = 3f
-        style = Paint.Style.STROKE; isAntiAlias = true
-        pathEffect = DashPathEffect(floatArrayOf(10f, 14f), 0f)
-    }
     /** Garis perpanjangan ke rail: lebih tipis dan lebih redup. */
     private val longLinePaint = Paint().apply {
         color = Color.parseColor("#8000E676"); strokeWidth = 3f
@@ -59,6 +57,22 @@ class AimOverlayView(c: Context) : View(c) {
         color = Color.parseColor("#FF40C4FF"); strokeWidth = 3f
         style = Paint.Style.STROKE; isAntiAlias = true
         pathEffect = DashPathEffect(floatArrayOf(16f, 12f), 0f)
+    }
+    /** Batas meja: garis tipis putus-putus, tidak boleh mengganggu pandangan. */
+    private val tablePaint = Paint().apply {
+        color = Color.parseColor("#66FFFFFF"); strokeWidth = 2f
+        style = Paint.Style.STROKE; isAntiAlias = true
+        pathEffect = DashPathEffect(floatArrayOf(14f, 12f), 0f)
+    }
+    /** Pocket yang tidak dipakai: abu-abu kecil. */
+    private val pocketIdle = Paint().apply {
+        color = Color.parseColor("#70FFFFFF"); strokeWidth = 2f
+        style = Paint.Style.STROKE; isAntiAlias = true
+    }
+    /** Pocket terpilih: kuning tebal. */
+    private val pocketOn = Paint().apply {
+        color = Color.parseColor("#FFFFC400"); strokeWidth = 4f
+        style = Paint.Style.STROKE; isAntiAlias = true
     }
     private val blockPaint = Paint().apply {
         color = Color.parseColor("#FFFF1744"); strokeWidth = 5f
@@ -80,24 +94,42 @@ class AimOverlayView(c: Context) : View(c) {
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         setShadowLayer(6f, 0f, 0f, Color.BLACK)
     }
+    private val tiny = Paint().apply {
+        color = Color.WHITE; textSize = 19f; isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        setShadowLayer(5f, 0f, 0f, Color.BLACK)
+    }
 
     private val tableRect = RectF()
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val st = state ?: return
-        if (!show || !st.placed()) { drawHint(canvas, st); return }
+        if (!show) return
+
+        val rect = st.tableRect()
+        val pockets = st.pockets()
+        val used = st.usedPocketIndex()
+
+        // batas meja: dari persegi user, fallback seluruh layar
+        if (rect.valid) {
+            tableRect.set(rect.l, rect.t, rect.r, rect.b)
+        } else {
+            tableRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        }
+
+        // Bingkai meja + pocket selalu tampil supaya user bisa menyetel
+        // persegi walau bola belum ditaruh.
+        drawTable(canvas, rect, pockets, used)
+
+        if (!st.placed()) {
+            drawHint(canvas, st)
+            return
+        }
 
         val r = st.solve()
         val rr = st.ballR
-
-        // batas meja: pakai kalau sudah diisi, kalau belum pakai seluruh layar
-        tableRect.set(
-            if (st.tableR > st.tableL) st.tableL else 0f,
-            if (st.tableB > st.tableT) st.tableT else 0f,
-            if (st.tableR > st.tableL) st.tableR else width.toFloat(),
-            if (st.tableB > st.tableT) st.tableB else height.toFloat()
-        )
 
         if (r.valid) {
             // arah target -> pocket
@@ -141,9 +173,7 @@ class AimOverlayView(c: Context) : View(c) {
                     bankPaint.alpha = 255
                 } else {
                     // stun: bola putih berhenti
-                    canvas.drawText(
-                        "stun", r.gx + rr + 12f, r.gy + 8f, small
-                    )
+                    canvas.drawText("stun", r.gx + rr + 12f, r.gy + 8f, small)
                 }
             }
         } else if (r.reason.isNotEmpty()) {
@@ -153,7 +183,43 @@ class AimOverlayView(c: Context) : View(c) {
         // tanda penghalang: bola yang menghalangi jalur
         drawBlockers(canvas, st, r, rr)
 
-        drawHud(canvas, r)
+        drawHud(canvas, st, r, used)
+    }
+
+    /**
+     * Bingkai meja + 6 pocket. Pocket yang dipakai diberi cincin kuning
+     * dan label, sisanya titik kecil supaya tidak menutupi meja.
+     */
+    private fun drawTable(
+        canvas: Canvas,
+        rect: TableGeom.Rect,
+        pockets: List<Pair<Float, Float>>,
+        used: Int
+    ) {
+        if (!rect.valid) return
+
+        canvas.drawRect(rect.l, rect.t, rect.r, rect.b, tablePaint)
+
+        val names = TableGeom.pocketNames(rect)
+        for ((i, p) in pockets.withIndex()) {
+            val on = i == used
+            val rad = if (on) 22f else 13f
+            canvas.drawCircle(p.first, p.second, rad, if (on) pocketOn else pocketIdle)
+            if (on) canvas.drawCircle(p.first, p.second, rad * 0.45f, pocketOn)
+
+            if (showPocketLabels && on) {
+                tiny.color = Color.parseColor("#FFC400")
+                drawLabel(canvas, names.getOrElse(i) { "P${i + 1}" }, p.first, p.second + rad + 20f)
+                tiny.color = Color.WHITE
+            }
+        }
+    }
+
+    /** Teks dengan latar gelap supaya terbaca di atas felt terang. */
+    private fun drawLabel(canvas: Canvas, text: String, x: Float, y: Float) {
+        val w = tiny.measureText(text) + 12f
+        canvas.drawRoundRect(x - w / 2f, y - 16f, x + w / 2f, y + 5f, 6f, 6f, panel)
+        canvas.drawText(text, x, y, tiny)
     }
 
     private fun drawBlockers(
@@ -182,17 +248,25 @@ class AimOverlayView(c: Context) : View(c) {
 
     private fun drawHint(canvas: Canvas, st: AimState) {
         panel.alpha = 210
-        canvas.drawRoundRect(24f, 24f, 24f + 620f, 24f + 86f, 14f, 14f, panel)
+        canvas.drawRoundRect(24f, 24f, 24f + 700f, 24f + 86f, 14f, 14f, panel)
         small.color = Color.WHITE
-        canvas.drawText("Tarik lingkaran C, T, P di atas meja", 44f, 76f, small)
+        val msg = if (!st.tableSet()) "Setel 4 sudut meja, lalu geser C dan T"
+        else "Geser C (bola putih) dan T (bola target)"
+        canvas.drawText(msg, 44f, 76f, small)
         small.color = Color.parseColor("#88FFFFFF")
+        panel.alpha = 255
     }
 
-    private fun drawHud(canvas: Canvas, r: ManualAim.Result) {
+    private fun drawHud(
+        canvas: Canvas,
+        st: AimState,
+        r: ManualAim.Result,
+        used: Int
+    ) {
         val left = 24f
         val top = 24f
-        val cw = 400f
-        val chh = if (r.valid) 250f else 196f
+        val cw = 430f
+        val chh = if (r.valid) 286f else 200f
         canvas.drawRoundRect(left, top, left + cw, top + chh, 14f, 14f, panel)
 
         if (!r.valid) {
@@ -211,12 +285,17 @@ class AimOverlayView(c: Context) : View(c) {
         }
         canvas.drawText("cut %.1f°".format(r.cut), left + 18f, top + 54f, big)
 
-        small.color = Color.parseColor("#B0FFFFFF")
-        canvas.drawText("bidik %.0f°".format(r.aimDeg), left + 18f, top + 92f, small)
-        canvas.drawText("cue→ghost %.0f".format(r.cueDist), left + 18f, top + 124f, small)
-        canvas.drawText("tgt→pocket %.0f".format(r.targetDist), left + 18f, top + 156f, small)
+        val names = st.pocketNames()
+        val pname = if (used >= 0) names.getOrElse(used) { "P${used + 1}" } else "-"
+        val auto = if (st.pocketLock == AimState.POCKET_AUTO) " (auto)" else ""
 
-        var y = top + 188f
+        small.color = Color.parseColor("#B0FFFFFF")
+        canvas.drawText("pocket $pname$auto", left + 18f, top + 92f, small)
+        canvas.drawText("bidik %.0f°".format(r.aimDeg), left + 18f, top + 124f, small)
+        canvas.drawText("cue→ghost %.0f".format(r.cueDist), left + 18f, top + 156f, small)
+        canvas.drawText("tgt→pocket %.0f".format(r.targetDist), left + 18f, top + 188f, small)
+
+        var y = top + 220f
         if (r.targetBlockDist > 0f) {
             small.color = Color.parseColor("#FF1744")
             canvas.drawText("jalur target terhalang", left + 18f, y, small)

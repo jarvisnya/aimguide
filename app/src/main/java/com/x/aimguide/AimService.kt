@@ -20,11 +20,11 @@ import kotlin.math.roundToInt
  *
  * Susunan window:
  *  1. AimOverlayView   layar penuh, FLAG_NOT_TOUCHABLE -> menggambar garis
- *  2. HandleView x7    window kecil touchable -> drag C, T, P, B1..B4
- *  3. BubbleView       toggle tampil/sembunyi + menu
+ *  2. HandleView x10   window kecil touchable -> C, T, 4 sudut meja, B1..B4
+ *  3. BubbleView       toggle tampil/sembunyi + menu (tekan lama)
  *
- * Handle penghalang (B1..B4) tidak ditampilkan window-nya sampai dipakai,
- * supaya layar tidak penuh lingkaran yang tidak perlu.
+ * Persegi meja menggantikan handle pocket: 4 sudut itu menentukan 6 mulut
+ * pocket sekaligus lewat [TableGeom], jadi user hanya mengatur 2 bola.
  *
  * Karena window pasif tembus sentuh dan handle hanya menempati area kecil,
  * game di bawah tetap menerima semua interaksi selain saat jari tepat di
@@ -43,6 +43,7 @@ class AimService : Service() {
         const val ACTION_CLEAR_BLOCKERS = "com.x.aimguide.CLEAR_BLOCKERS"
         const val ACTION_TOGGLE_LONG = "com.x.aimguide.TOGGLE_LONG"
         const val ACTION_TOGGLE_BANK = "com.x.aimguide.TOGGLE_BANK"
+        const val ACTION_RESET_TABLE = "com.x.aimguide.RESET_TABLE"
         const val EXTRA_INDEX = "index"
     }
 
@@ -65,7 +66,6 @@ class AimService : Service() {
 
         val command = intent?.action
         if (command == ACTION_TOGGLE_BLOCKER) {
-            // dipicu dari menu bubble; state sudah ada kalau service jalan
             if (running) {
                 state.toggleBlocker(intent.getIntExtra(EXTRA_INDEX, 0), screenW, screenH)
                 ui.post { syncHandles(); overlay.invalidate() }
@@ -95,6 +95,14 @@ class AimService : Service() {
             }
             return START_STICKY
         }
+        if (command == ACTION_RESET_TABLE) {
+            if (running) {
+                state.resetTable(screenW, screenH)
+                state.save(this)
+                ui.post { syncHandles(); overlay.invalidate() }
+            }
+            return START_STICKY
+        }
 
         if (running && ::overlay.isInitialized) return START_STICKY
 
@@ -108,21 +116,7 @@ class AimService : Service() {
         // radius: nilai tersimpan, kalau belum ada pakai skala lebar layar
         state.ballR = Calib.handleRadius(this, screenW)
 
-        // batas meja: kalau belum dikalibrasi, pakai area playfield default
-        val savedL = prefs().getFloat("table_l", -1f)
-        if (savedL >= 0f) {
-            state.tableL = savedL
-            state.tableT = prefs().getFloat("table_t", 0f)
-            state.tableR = prefs().getFloat("table_r", screenW.toFloat())
-            state.tableB = prefs().getFloat("table_b", screenH.toFloat())
-        } else {
-            state.tableL = screenW * 0.06f
-            state.tableT = screenH * 0.10f
-            state.tableR = screenW * 0.94f
-            state.tableB = screenH * 0.62f
-        }
-
-        if (!state.placed()) state.placeDefaults(screenW, screenH)
+        if (!state.placed() || !state.tableSet()) state.placeDefaults(screenW, screenH)
 
         state.onChanged = {
             ui.post { syncHandles(); overlay.invalidate() }
@@ -136,9 +130,6 @@ class AimService : Service() {
         Log.d(TAG, "mode manual aktif ${screenW}x${screenH} R=${state.ballR}")
         return START_STICKY
     }
-
-    private fun prefs() =
-        getSharedPreferences(Config.PREFS, MODE_PRIVATE)
 
     private fun startForegroundSafe() {
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -191,46 +182,48 @@ class AimService : Service() {
         (state.ballR * 2.4f).roundToInt().coerceIn(96, 260)
 
     private fun addHandles() {
+        for (i in 0 until AimState.HANDLE_COUNT) handles.add(null)
+        for (i in 0 until AimState.HANDLE_COUNT) createHandle(i)
+    }
+
+    private fun createHandle(i: Int): Boolean {
+        val (x, y) = state.posOf(i)
+        // handle penghalang yang belum dipakai: jangan buat window
+        if (i >= AimState.BLOCKER_FIRST && x < 0f) return false
+        if (x < 0f) return false
+
         val size = handleSize()
-        for (i in 0 until AimState.HANDLE_COUNT) {
-            val (x, y) = state.posOf(i)
-            // handle penghalang yang belum dipakai: jangan buat window
-            if (i >= AimState.BLOCKER_FIRST && x < 0f) {
-                handles.add(null)
-                continue
-            }
+        val hv = HandleView(this, state, i)
+        hv.onDragged = { overlay.invalidate() }
+        hv.onDragEnd = {
+            state.save(this)
+            overlay.invalidate()
+        }
 
-            val hv = HandleView(this, state, i)
-            hv.onDragged = { overlay.invalidate() }
-            hv.onDragEnd = {
-                state.save(this)
-                overlay.invalidate()
-            }
+        val lp = WindowManager.LayoutParams(
+            size, size,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = (x - size / 2f).roundToInt()
+        lp.y = (y - size / 2f).roundToInt()
 
-            val lp = WindowManager.LayoutParams(
-                size, size,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT
-            )
-            lp.gravity = Gravity.TOP or Gravity.START
-            lp.x = (x - size / 2f).roundToInt()
-            lp.y = (y - size / 2f).roundToInt()
-
-            try {
-                wm.addView(hv, lp)
-                handles.add(hv)
-            } catch (e: Exception) {
-                Log.e(TAG, "handle $i gagal", e)
-                handles.add(null)
-            }
+        return try {
+            wm.addView(hv, lp)
+            handles[i] = hv
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "handle $i gagal", e)
+            false
         }
     }
 
     /**
-     * Panel menu: bola penghalang B1..B4, LONG (garis ke rail),
-     * BANK (lintasan pantul), CLR (hapus semua penghalang).
+     * Panel menu: pilih pocket (AUTO / P1..P6), bola penghalang B1..B4,
+     * LONG (garis ke rail), BANK (lintasan pantul), CLR, TBL (reset meja).
      */
     private fun openMenu() {
         if (menu != null) { closeMenu(); return }
@@ -239,11 +232,17 @@ class AimService : Service() {
         mv.state = state
         mv.onClose = { closeMenu() }
         mv.onCommand = { code ->
-            when (code) {
-                "LONG" -> state.longLine = !state.longLine
-                "BANK" -> state.showBank = !state.showBank
-                "CLR" -> state.clearBlockers()
-                else -> {
+            when {
+                code == "LONG" -> state.longLine = !state.longLine
+                code == "BANK" -> state.showBank = !state.showBank
+                code == "CLR" -> state.clearBlockers()
+                code == "TBL" -> state.resetTable(screenW, screenH)
+                code == "AUTO" -> state.pocketLock = AimState.POCKET_AUTO
+                code.startsWith("P") -> {
+                    val pi = code.drop(1).toIntOrNull() ?: -1
+                    state.pocketLock = if (pi in 0..5) pi else AimState.POCKET_AUTO
+                }
+                code.startsWith("B") -> {
                     val bi = code.drop(1).toIntOrNull() ?: -1
                     if (bi in 0 until AimState.BLOCKER_COUNT) {
                         state.toggleBlocker(bi, screenW, screenH)
@@ -253,14 +252,11 @@ class AimService : Service() {
             state.save(this)
             syncHandles()
             overlay.invalidate()
+            mv.invalidate()
         }
 
-        val rows = 2
-        val cols = 4
-        val cellW = 190
-        val cellH = 120
-        val w = cols * cellW + 40
-        val h = rows * cellH + 40
+        val w = (screenW * 0.92f).roundToInt().coerceAtMost(1180)
+        val h = (screenH * 0.34f).roundToInt().coerceIn(520, 900)
 
         val lp = WindowManager.LayoutParams(
             w, h,
@@ -270,9 +266,9 @@ class AimService : Service() {
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
-        // taruh di samping bubble, tapi tetap di dalam layar
-        lp.x = (bubbleParams.x + 150).coerceAtMost(screenW - w - 10)
-        lp.y = bubbleParams.y.coerceAtMost(screenH - h - 10).coerceAtLeast(10)
+        lp.x = ((screenW - w) / 2)
+        // di bawah bubble supaya tidak menutupi bola putih di kiri atas
+        lp.y = (screenH - h - (screenH * 0.06f)).roundToInt()
 
         try {
             wm.addView(mv, lp)
@@ -310,8 +306,10 @@ class AimService : Service() {
         bubbleParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         bubbleParams.format = PixelFormat.TRANSLUCENT
         bubbleParams.gravity = Gravity.TOP or Gravity.START
-        bubbleParams.x = 30
-        bubbleParams.y = (screenH * 0.22f).roundToInt()
+        // sudut kanan-atas: paling jarang dipakai untuk meja, tidak menutupi
+        // bola putih yang biasanya di kiri
+        bubbleParams.x = screenW - size - 12
+        bubbleParams.y = (screenH * 0.06f).roundToInt()
 
         try {
             wm.addView(bubble, bubbleParams)
@@ -330,26 +328,11 @@ class AimService : Service() {
 
             // handle penghalang yang baru diaktifkan: buat window-nya sekarang
             if (hv == null) {
-                if (i >= AimState.BLOCKER_FIRST && x >= 0f && wantVisible) {
-                    val nv = HandleView(this, state, i)
-                    nv.onDragged = { overlay.invalidate() }
-                    nv.onDragEnd = { state.save(this); overlay.invalidate() }
-                    val lp = WindowManager.LayoutParams(
-                        size, size,
-                        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                        PixelFormat.TRANSLUCENT
-                    )
-                    lp.gravity = Gravity.TOP or Gravity.START
-                    lp.x = (x - size / 2f).roundToInt()
-                    lp.y = (y - size / 2f).roundToInt()
-                    try {
-                        wm.addView(nv, lp)
-                        handles[i] = nv
-                    } catch (e: Exception) {
-                        Log.e(TAG, "handle $i gagal dibuat", e)
-                    }
+                if (x >= 0f) {
+                    createHandle(i)
+                    val nv = handles.getOrNull(i) ?: continue
+                    nv.visibility =
+                        if (wantVisible) android.view.View.VISIBLE else android.view.View.INVISIBLE
                 }
                 continue
             }

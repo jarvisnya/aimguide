@@ -6,7 +6,7 @@
     <string name="notif_text">Overlay garis bidik berjalan</string>
     <string name="btn_start">Mulai mode manual (tap)</string>
     <string name="notif_title_manual">AimGuide (manual)</string>
-    <string name="notif_text_manual">Geser lingkaran C, T, P di atas meja</string>
+    <string name="notif_text_manual">Geser C, T, dan 4 sudut meja</string>
     <string name="btn_auto">Mulai mode otomatis (capture)</string>
     <string name="btn_calibrate">Kalibrasi</string>
     <string name="btn_stop">Matikan overlay</string>

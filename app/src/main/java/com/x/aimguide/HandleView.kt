@@ -8,7 +8,6 @@ import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 
 /**
  * Satu handle yang bisa digeser. Setiap handle punya WINDOW SENDIRI yang
@@ -18,7 +17,10 @@ import kotlin.math.roundToInt
  *   - drag handle tertangkap penuh tanpa perlu toggle flag full-screen
  *     (toggling terbukti bikin tap hilang / flicker)
  *
- * index 0..2 = C, T, P; index 3..6 = bola penghalang B1..B4
+ * index 0..5 = C, T, TL, TR, BL, BR; index 6..9 = bola penghalang B1..B4
+ *
+ * Sudut meja digambar sebagai sudut siku (bukan lingkaran penuh) supaya
+ * beda jelas dari handle bola.
  */
 class HandleView(
     c: Context,
@@ -29,16 +31,21 @@ class HandleView(
     var onDragged: (() -> Unit)? = null
     var onDragEnd: (() -> Unit)? = null
 
+    private val isCorner = index in AimState.TL..AimState.BR
+
     private val label = when (index) {
         AimState.CUE -> "C"
         AimState.TGT -> "T"
-        AimState.POCKET -> "P"
+        AimState.TL -> ""
+        AimState.TR -> ""
+        AimState.BL -> ""
+        AimState.BR -> ""
         else -> "B${index - AimState.BLOCKER_FIRST + 1}"
     }
     private val ringColor = when (index) {
         AimState.CUE -> Color.parseColor("#4FC3F7")
         AimState.TGT -> Color.parseColor("#FFC400")
-        AimState.POCKET -> Color.parseColor("#FF5252")
+        AimState.TL, AimState.TR, AimState.BL, AimState.BR -> Color.parseColor("#B0FFFFFF")
         else -> Color.parseColor("#FF7043")
     }
 
@@ -72,15 +79,25 @@ class HandleView(
         val cx = width / 2f
         val cy = height / 2f
         val r = minOf(width, height) / 2f - 10f
-        canvas.drawCircle(cx, cy, r, fill)
-
         ring.color = ringColor
-        canvas.drawCircle(cx, cy, r, ring)
 
-        // tanda titik tengah yang presisi
-        canvas.drawCircle(cx, cy, 4f, ring)
-
-        canvas.drawText(label, cx, cy - r + 38f, txt)
+        if (isCorner) {
+            // siku: dua sisi bertemu di titik tengah, menandai sudut meja
+            val arm = r * 0.85f
+            val off = r * 0.35f
+            val lx = cx - off
+            val ty = cy - off
+            canvas.drawLine(lx, ty, lx + arm, ty, ring)          // horizontal
+            canvas.drawLine(lx, ty, lx, ty + arm, ring)          // vertikal
+            canvas.drawLine(cx, cy, cx + arm * 0.55f, cy + arm * 0.55f, ring) // diagonal
+            canvas.drawCircle(cx, cy, 5f, ring)
+        } else {
+            canvas.drawCircle(cx, cy, r, fill)
+            canvas.drawCircle(cx, cy, r, ring)
+            // tanda titik tengah yang presisi
+            canvas.drawCircle(cx, cy, 4f, ring)
+            canvas.drawText(label, cx, cy - r + 38f, txt)
+        }
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
