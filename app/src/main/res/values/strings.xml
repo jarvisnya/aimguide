@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AimGuide</string>
+    <string name="notif_channel">AimGuide</string>
+    <string name="notif_title">AimGuide aktif</string>
+    <string name="notif_text">Overlay garis bidik berjalan</string>
+    <string name="btn_start">Mulai overlay</string>
+    <string name="btn_calibrate">Kalibrasi</string>
+    <string name="btn_stop">Matikan overlay</string>
+</resources>

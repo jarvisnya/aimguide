@@ -1,0 +1,31 @@
+# Gradle / build output
+.gradle/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+
+# Android
+*.apk
+*.aab
+*.ap_
+*.dex
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing — JANGAN pernah commit
+keystore.properties
+*.jks
+*.keystore
+*.p12
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Test fixture: screenshot pribadi, tidak untuk repo publik
+app/src/test/resources/frame_real.jpeg
+app/src/test/resources/frame_real2.jpeg
