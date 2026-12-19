@@ -69,6 +69,20 @@ class AimState {
     /** Berapa pantulan yang digambar. */
     @Volatile var bankCount: Int = 1
 
+    /**
+     * Panel info (HUD) sekarang punya window sendiri, jadi bisa dipindah
+     * dan diubah ukurannya. -1 = belum pernah digeser, service akan taruh
+     * di pojok kiri-atas.
+     */
+    @Volatile var hudX: Float = -1f
+    @Volatile var hudY: Float = -1f
+
+    /** Skala teks panel: 1.0 = ukuran normal. */
+    @Volatile var hudScale: Float = 1f
+
+    /** Panel info ditampilkan atau tidak (tombol HUD di menu). */
+    @Volatile var hudShow: Boolean = true
+
     /** [0] cue, [1] target, [2..5] sudut meja, [6..] blocker */
     @Volatile var active: Int = 0
 
@@ -243,6 +257,9 @@ class AimState {
             .putBoolean("h_long", longLine)
             .putBoolean("h_bank", showBank)
             .putInt("h_bankn", bankCount)
+            .putFloat("h_hudx", hudX).putFloat("h_hudy", hudY)
+            .putFloat("h_huds", hudScale)
+            .putBoolean("h_hudon", hudShow)
         for (i in 0 until BLOCKER_COUNT) {
             e.putFloat("h_bx$i", blockerX[i]).putFloat("h_by$i", blockerY[i])
         }
@@ -268,6 +285,10 @@ class AimState {
         longLine = p.getBoolean("h_long", true)
         showBank = p.getBoolean("h_bank", true)
         bankCount = p.getInt("h_bankn", 1)
+        hudX = p.getFloat("h_hudx", -1f)
+        hudY = p.getFloat("h_hudy", -1f)
+        hudScale = p.getFloat("h_huds", 1f).coerceIn(0.6f, 2.5f)
+        hudShow = p.getBoolean("h_hudon", true)
         for (i in 0 until BLOCKER_COUNT) {
             blockerX[i] = p.getFloat("h_bx$i", -1f)
             blockerY[i] = p.getFloat("h_by$i", -1f)

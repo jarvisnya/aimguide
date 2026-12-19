@@ -183,7 +183,8 @@ class AimOverlayView(c: Context) : View(c) {
         // tanda penghalang: bola yang menghalangi jalur
         drawBlockers(canvas, st, r, rr)
 
-        drawHud(canvas, st, r, used)
+        // Panel info TIDAK digambar di sini lagi: dia punya window sendiri
+        // ([HudView]) supaya bisa digeser dan di-pinch user.
     }
 
     /**
@@ -257,53 +258,4 @@ class AimOverlayView(c: Context) : View(c) {
         panel.alpha = 255
     }
 
-    private fun drawHud(
-        canvas: Canvas,
-        st: AimState,
-        r: ManualAim.Result,
-        used: Int
-    ) {
-        val left = 24f
-        val top = 24f
-        val cw = 430f
-        val chh = if (r.valid) 286f else 200f
-        canvas.drawRoundRect(left, top, left + cw, top + chh, 14f, 14f, panel)
-
-        if (!r.valid) {
-            big.color = Color.parseColor("#FF5252")
-            canvas.drawText("TIDAK VALID", left + 18f, top + 54f, big)
-            small.color = Color.WHITE
-            canvas.drawText(r.reason, left + 18f, top + 96f, small)
-            big.color = Color.parseColor("#00E676")
-            return
-        }
-
-        big.color = when {
-            r.cut < 30f -> Color.parseColor("#00E676")
-            r.cut < 60f -> Color.parseColor("#FFC400")
-            else -> Color.parseColor("#FF5252")
-        }
-        canvas.drawText("cut %.1f°".format(r.cut), left + 18f, top + 54f, big)
-
-        val names = st.pocketNames()
-        val pname = if (used >= 0) names.getOrElse(used) { "P${used + 1}" } else "-"
-        val auto = if (st.pocketLock == AimState.POCKET_AUTO) " (auto)" else ""
-
-        small.color = Color.parseColor("#B0FFFFFF")
-        canvas.drawText("pocket $pname$auto", left + 18f, top + 92f, small)
-        canvas.drawText("bidik %.0f°".format(r.aimDeg), left + 18f, top + 124f, small)
-        canvas.drawText("cue→ghost %.0f".format(r.cueDist), left + 18f, top + 156f, small)
-        canvas.drawText("tgt→pocket %.0f".format(r.targetDist), left + 18f, top + 188f, small)
-
-        var y = top + 220f
-        if (r.targetBlockDist > 0f) {
-            small.color = Color.parseColor("#FF1744")
-            canvas.drawText("jalur target terhalang", left + 18f, y, small)
-            y += 30f
-        }
-        if (r.cut > 60f) {
-            small.color = Color.parseColor("#FFC400")
-            canvas.drawText("cut tipis, pelan", left + 18f, y, small)
-        }
-    }
 }

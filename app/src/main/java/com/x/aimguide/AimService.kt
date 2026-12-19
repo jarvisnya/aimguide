@@ -54,6 +54,10 @@ class AimService : Service() {
     private val bubbleParams = WindowManager.LayoutParams()
     private var menu: MenuView? = null
 
+    /** Panel info punya window sendiri supaya bisa digeser + di-pinch. */
+    private var hud: HudView? = null
+    private val hudParams = WindowManager.LayoutParams()
+
     private val state = AimState()
     private val ui = Handler(Looper.getMainLooper())
     private var screenW = 0
@@ -119,11 +123,12 @@ class AimService : Service() {
         if (!state.placed() || !state.tableSet()) state.placeDefaults(screenW, screenH)
 
         state.onChanged = {
-            ui.post { syncHandles(); overlay.invalidate() }
+            ui.post { syncHandles(); overlay.invalidate(); refreshHud() }
         }
 
         addOverlay()
         addHandles()
+        addHud()
         addBubble()
 
         running = true
@@ -222,8 +227,89 @@ class AimService : Service() {
     }
 
     /**
+     * Panel info sebagai window sendiri.
+     *
+     * Dulu HUD digambar di dalam overlay pasif, jadi mustahil digeser atau
+     * diubah ukurannya: overlay bertipe FLAG_NOT_TOUCHABLE. Dengan window
+     * terpisah, panel bisa dipindah (drag) dan di-pinch (skala 0.6x..2.5x),
+     * dan posisi/skalanya tersimpan di SharedPreferences.
+     */
+    private fun addHud() {
+        val hv = HudView(this, state)
+        hv.onMoved = { dx, dy ->
+            hudParams.x = (hudParams.x + dx).roundToInt()
+            hudParams.y = (hudParams.y + dy).roundToInt()
+            state.hudX = hudParams.x.toFloat()
+            state.hudY = hudParams.y.toFloat()
+            try { wm.updateViewLayout(hv, hudParams) } catch (_: Exception) {}
+        }
+        hv.onScaled = { _ -> applyHudSize() }
+        hv.onDragEnd = { state.save(this) }
+        hv.onTap = {
+            state.hudShow = false
+            state.save(this)
+            applyHudVisibility()
+        }
+
+        val (w, h) = hv.measureContent()
+        hudParams.width = w
+        hudParams.height = h
+        hudParams.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        hudParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        hudParams.format = PixelFormat.TRANSLUCENT
+        hudParams.gravity = Gravity.TOP or Gravity.START
+        hudParams.x = if (state.hudX >= 0f) state.hudX.roundToInt() else 12
+        hudParams.y = if (state.hudY >= 0f) state.hudY.roundToInt()
+        else (screenH * 0.02f).roundToInt()
+        // jangan sampai panel keluar layar setelah dipindah di device lain
+        hudParams.x = hudParams.x.coerceIn(0, (screenW - w).coerceAtLeast(0))
+        hudParams.y = hudParams.y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+
+        try {
+            wm.addView(hv, hudParams)
+            hud = hv
+            // ukuran teks harus langsung mengikuti skala tersimpan; tanpa ini
+            // teks tetap 1.0x walau window sudah dihitung dengan hudScale
+            hv.applyScale()
+            applyHudVisibility()
+        } catch (e: Exception) {
+            Log.e(TAG, "hud gagal", e)
+        }
+    }
+
+    /** Sesuaikan ukuran window dengan skala teks yang baru. */
+    private fun applyHudSize() {
+        val hv = hud ?: return
+        val (w, h) = hv.measureContent()
+        hudParams.width = w
+        hudParams.height = h
+        hudParams.x = hudParams.x.coerceIn(0, (screenW - w).coerceAtLeast(0))
+        hudParams.y = hudParams.y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+        try {
+            wm.updateViewLayout(hv, hudParams)
+            hv.applyScale()
+        } catch (_: Exception) {}
+    }
+
+    private fun applyHudVisibility() {
+        val hv = hud ?: return
+        hv.visibility = if (state.hudShow) android.view.View.VISIBLE
+        else android.view.View.GONE
+    }
+
+    /** Perbarui angka di panel; dipanggil tiap kali state berubah. */
+    private fun refreshHud() {
+        val hv = hud ?: return
+        hv.invalidate()
+        // ukuran panel ikut berubah saat baris "terhalang" muncul/hilang
+        val (w, h) = hv.measureContent()
+        if (w != hudParams.width || h != hudParams.height) applyHudSize()
+    }
+
+    /**
      * Panel menu: pilih pocket (AUTO / P1..P6), bola penghalang B1..B4,
-     * LONG (garis ke rail), BANK (lintasan pantul), CLR, TBL (reset meja).
+     * LONG (garis ke rail), BANK (lintasan pantul), HUD, CLR, TBL.
      */
     private fun openMenu() {
         if (menu != null) { closeMenu(); return }
@@ -237,6 +323,10 @@ class AimService : Service() {
                 code == "BANK" -> state.showBank = !state.showBank
                 code == "CLR" -> state.clearBlockers()
                 code == "TBL" -> state.resetTable(screenW, screenH)
+                code == "HUD" -> {
+                    state.hudShow = !state.hudShow
+                    applyHudVisibility()
+                }
                 code == "AUTO" -> state.pocketLock = AimState.POCKET_AUTO
                 code.startsWith("P") -> {
                     val pi = code.drop(1).toIntOrNull() ?: -1
@@ -299,7 +389,7 @@ class AimService : Service() {
         }
         bubble.onLongPress = { openMenu() }
 
-        val size = 132
+        val size = 112
         bubbleParams.width = size
         bubbleParams.height = size
         bubbleParams.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -318,10 +408,19 @@ class AimService : Service() {
         }
     }
 
-    /** Sinkronkan posisi + visibilitas semua window handle. */
+    /**
+     * Sinkronkan posisi + visibilitas semua window handle.
+     *
+     * Handle C (bola putih) dan T (target) SELALU terlihat, termasuk saat
+     * garis bidik disembunyikan lewat bubble. Dulu keduanya ikut hilang,
+     * jadi user mengira lingkaran tidak muncul dan harus tap bubble dulu.
+     * Handle sudut meja dan penghalang tetap mengikuti toggle overlay.
+     */
     private fun syncHandles() {
         val size = handleSize()
-        val wantVisible = overlay.show
+
+        fun visibleFor(i: Int): Boolean =
+            i == AimState.CUE || i == AimState.TGT || overlay.show
         for (i in 0 until AimState.HANDLE_COUNT) {
             val (x, y) = state.posOf(i)
             var hv = handles.getOrNull(i)
@@ -331,8 +430,8 @@ class AimService : Service() {
                 if (x >= 0f) {
                     createHandle(i)
                     val nv = handles.getOrNull(i) ?: continue
-                    nv.visibility =
-                        if (wantVisible) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                    nv.visibility = if (visibleFor(i)) android.view.View.VISIBLE
+                    else android.view.View.INVISIBLE
                 }
                 continue
             }
@@ -349,7 +448,7 @@ class AimService : Service() {
             lp.y = (y - size / 2f).roundToInt()
             if (lp.width != size) { lp.width = size; lp.height = size }
             try {
-                hv.visibility = if (wantVisible) android.view.View.VISIBLE
+                hv.visibility = if (visibleFor(i)) android.view.View.VISIBLE
                 else android.view.View.INVISIBLE
                 wm.updateViewLayout(hv, lp)
             } catch (_: Exception) {}
@@ -362,6 +461,8 @@ class AimService : Service() {
             if (h != null) try { wm.removeView(h) } catch (_: Exception) {}
         }
         handles.clear()
+        hud?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        hud = null
         if (::bubble.isInitialized) try { wm.removeView(bubble) } catch (_: Exception) {}
         if (::overlay.isInitialized) {
             try { wm.removeView(overlay) } catch (_: Exception) {}

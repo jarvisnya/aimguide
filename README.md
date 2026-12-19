@@ -8,6 +8,28 @@ Cukup **dua bola** (C dan T) — meja diatur sekali lewat 4 sudut, dan
 
 Tanpa root. Tanpa input injection. Tanpa permission INTERNET.
 
+## Yang baru di v1.5 — panel info bisa dipindah & di-pinch
+
+Panel info (cut/pocket/bidik) sekarang **window terpisah**, bukan bagian dari
+overlay pasif. Akibatnya bisa disentuh:
+
+| Gestur | Fungsi |
+|---|---|
+| geser satu jari | pindahkan panel ke mana saja |
+| cubit dua jari | perbesar / perkecil teks (0,6x – 2,5x) |
+| tap | sembunyikan panel; nyalakan lagi lewat tombol `HUD` di menu |
+
+Posisi dan skala tersimpan, jadi tidak perlu diatur ulang tiap buka app.
+Tombol `HUD` di menu juga berfungsi sebagai on/off panel.
+
+**Lingkaran C dan T sekarang selalu tampil.** Dulu keduanya ikut hilang saat
+garis bidik disembunyikan lewat bubble, sehingga terkesan "lingkaran tidak
+muncul". Sekarang hanya garis bantu, sudut meja, dan bola penghalang yang
+ikut toggle — C dan T tetap di tempatnya.
+
+**Ikon bubble diganti logo** (huruf M ungu + orbit) dan dibuat lebih kecil
+dari ring (0,72 x diameter dalam), bubble sendiri turun dari 132 px ke 112 px.
+
 ## Yang baru di v1.4 — meja diatur seperti crop foto
 
 Dulu kamu harus menggeser handle **P** (mulut pocket) satu per satu ke pocket
@@ -54,6 +76,7 @@ Panel muncul di **bawah** layar supaya tidak menutupi meja.
 |---|---|
 | `AUTO` | pocket dipilih otomatis, ambil sudut potong terkecil |
 | `1`..`6` | kunci pocket tertentu |
+| `HUD` | tampilkan / sembunyikan panel info |
 | `B1`..`B4` | aktif/nonaktifkan bola penghalang. Muncul handle oranye yang bisa digeser. Bola di jalur bidik akan memblokir (garis jadi **TIDAK VALID**), bola di jalur target hanya diberi peringatan. |
 | `LONG` | garis bidik diperpanjang sampai rail (garis hijau putus-putus) |
 | `BANK` | lintasan bola putih setelah kontak + pantulan (garis cyan) |
@@ -143,7 +166,7 @@ Atau unduh di HP lalu buka file APK (izinkan "Install unknown apps").
 ## Build dari source
 
 ```bash
-./gradlew testDebugUnitTest    # 76 test
+./gradlew testDebugUnitTest    # 84 test
 ./gradlew assembleDebug
 ./gradlew assembleRelease      # butuh keystore.properties
 ```
@@ -172,7 +195,8 @@ keyPassword=...
 | `TableGeom.kt` | persegi meja → 6 pocket, orientasi, skor, pemilihan pocket otomatis. Tanpa Android. |
 | `Rays.kt` | potong sinar ke rail + lintasan pantul. Tanpa Android. |
 | `AimState.kt` | posisi C/T + 4 sudut meja + radius + kunci pocket, disimpan ke SharedPreferences. |
-| `AimOverlayView.kt` | window **pasif** layar penuh (`NOT_TOUCHABLE`) — hanya menggambar. |
+| `HudView.kt` | panel info sebagai window **touchable** sendiri: drag untuk pindah, pinch untuk skala, tap untuk sembunyikan. |
+| `AimOverlayView.kt` | window **pasif** layar penuh (`NOT_TOUCHABLE`) — hanya menggambar garis dan meja. |
 | `HandleView.kt` | window kecil **touchable**, satu per handle. Sudut meja digambar sebagai siku. |
 | `AimService.kt` | foreground service, pemilik semua window. Tanpa MediaProjection. |
 | `MenuView.kt` | panel 2 baris di bawah layar: AUTO/1-6 dan B1-B4/LONG/BANK/CLR/TBL. |
@@ -231,11 +255,12 @@ default `0.021 × lebar layar`, disimpan lewat `Calib.setHandleRadius`.
 
 ## Test
 
-76 test, semuanya lulus (`./gradlew testDebugUnitTest`):
+84 test, semuanya lulus (`./gradlew testDebugUnitTest`):
 
 | Suite | Isi |
 |---|---|
-| `TableGeomTest` | 18 test (baru): 6 pocket dari persegi, orientasi rebah/tegak, pocket di dalam batas, skor, pilih pocket terbaik, kunci pocket, geser sudut menjaga persegi |
+| `HudStateTest` | 8 test (baru): default skala 1.0, batas skala 0.6–2.5, panel bisa dipindah, toggle HUD tidak mengubah geometri, C/T selalu tampil |
+| `TableGeomTest` | 18 test: 6 pocket dari persegi, orientasi rebah/tegak, pocket di dalam batas, skor, pilih pocket terbaik, kunci pocket, geser sudut menjaga persegi |
 | `ManualAimTest` | 16 test: ghost 2R dari target, cut 45°/85°/89°, stun lurus, tangent, pocket vertikal, guard input |
 | `BlockerTest` | 11 test: deteksi bola penghalang di jalur bidik vs jalur target, batas 2R, cue/target tidak dihitung sebagai penghalang |
 | `RaysTest` | 14 test: potong sinar ke 4 rail, pantulan, truncation `maxLen`, segmen tetap di dalam meja |

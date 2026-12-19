@@ -1,17 +1,33 @@
 package com.x.aimguide
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
 
 /**
  * Bubble kecil yang bisa digeser; tap untuk toggle garis.
  * Window terpisah, boleh menerima sentuhan.
+ *
+ * Ikon memakai logo PNG (res/drawable/ic_bubble_logo.png) menggantikan
+ * tanda "+" lama; ukurannya dibuat lebih kecil dari ring supaya tidak
+ * menutupi tepi.
  */
 class BubbleView(c: Context) : View(c) {
+
+    /** Logo di dalam bubble; null = jatuh ke ikon silang lama. */
+    private val logo: Bitmap? = try {
+        BitmapFactory.decodeResource(c.resources, R.drawable.ic_bubble_logo)
+    } catch (_: Throwable) {
+        null
+    }
+    private val logoSrc = Rect()
+    private val logoDst = Rect()
 
     var active: Boolean = true
         set(v) { field = v; invalidate() }
@@ -93,14 +109,29 @@ class BubbleView(c: Context) : View(c) {
         val cy = height / 2f
         val rad = minOf(cx, cy) - 8f
 
-        dot.color = if (active) Color.parseColor("#CC00110A") else Color.parseColor("#AA331111")
+        dot.color = if (active) Color.parseColor("#E6000A06") else Color.parseColor("#BB2A0A0A")
         canvas.drawCircle(cx, cy, rad, dot)
 
         ring.color = if (active) Color.parseColor("#00FF66") else Color.parseColor("#FF5555")
         canvas.drawCircle(cx, cy, rad, ring)
 
-        cross.color = if (active) Color.parseColor("#00FF66") else Color.parseColor("#FF5555")
-        canvas.drawLine(cx - rad * 0.45f, cy, cx + rad * 0.45f, cy, cross)
-        canvas.drawLine(cx, cy - rad * 0.45f, cx, cy + rad * 0.45f, cross)
+        val bmp = logo
+        if (bmp != null) {
+            // logo dibuat lebih kecil dari ring: 0.72 x diameter dalam
+            val side = rad * 2f * 0.72f
+            logoSrc.set(0, 0, bmp.width, bmp.height)
+            logoDst.set(
+                (cx - side / 2f).toInt(), (cy - side / 2f).toInt(),
+                (cx + side / 2f).toInt(), (cy + side / 2f).toInt()
+            )
+            val a = ring.alpha
+            ring.alpha = if (active) 255 else 110
+            canvas.drawBitmap(bmp, logoSrc, logoDst, null)
+            ring.alpha = a
+        } else {
+            cross.color = if (active) Color.parseColor("#00FF66") else Color.parseColor("#FF5555")
+            canvas.drawLine(cx - rad * 0.45f, cy, cx + rad * 0.45f, cy, cross)
+            canvas.drawLine(cx, cy - rad * 0.45f, cx, cy + rad * 0.45f, cross)
+        }
     }
 }

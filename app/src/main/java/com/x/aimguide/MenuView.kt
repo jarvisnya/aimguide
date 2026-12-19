@@ -36,6 +36,7 @@ class MenuView(c: Context) : View(c) {
         Btn("P3", "4", 0, 4),
         Btn("P4", "5", 0, 5),
         Btn("P5", "6", 0, 6),
+        Btn("HUD", "HUD", 0, 7),
         Btn("B0", "B1", 1, 0),
         Btn("B1", "B2", 1, 1),
         Btn("B2", "B3", 1, 2),
@@ -128,6 +129,7 @@ class MenuView(c: Context) : View(c) {
             }
             code == "LONG" -> st.longLine
             code == "BANK" -> st.showBank
+            code == "HUD" -> st.hudShow
             else -> false
         }
     }

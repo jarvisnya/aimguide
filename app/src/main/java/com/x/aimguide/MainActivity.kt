@@ -65,9 +65,10 @@ class MainActivity : Activity() {
 
         root.addView(header("Mode manual (disarankan)"))
         root.addView(TextView(this).apply {
-            text = "Tiga lingkaran: C = bola putih, T = bola target, P = mulut pocket. " +
-                "Geser ketiganya di atas meja, app menghitung titik perhentian bidik " +
-                "(ghost ball) dan sudut potong."
+            text = "Dua lingkaran: C = bola putih, T = bola target. Sekali saja, geser " +
+                "4 sudut meja seperti kotak crop foto: keenam mulut pocket muncul " +
+                "sendiri dari persegi itu. App lalu menghitung titik perhentian " +
+                "bidik (ghost ball) dan sudut potong."
             textSize = 12f
             setTextColor(Color.parseColor("#9FB3A6"))
             setPadding(0, 0, 0, 16)
@@ -83,7 +84,7 @@ class MainActivity : Activity() {
             setPadding(0, 0, 0, 16)
         })
         root.addView(button("Mulai mode otomatis") { startAutoFlow() })
-        root.addView(button("Kalibrasi pocket & radius") {
+        root.addView(button("Kalibrasi radius bola") {
             startActivity(Intent(this, CalibrationActivity::class.java))
         })
 
