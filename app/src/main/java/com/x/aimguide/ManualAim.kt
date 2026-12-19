@@ -3,7 +3,6 @@ package com.x.aimguide
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.hypot
-import kotlin.math.sqrt
 
 /**
  * Geometri bidik MANUAL: tanpa deteksi gambar sama sekali.
@@ -26,7 +25,8 @@ import kotlin.math.sqrt
  *
  * Setelah kontak (stun / tanpa spin), bola putih bergerak tegak lurus
  * terhadap arah bola target:
- *   tangent = (-u.y, u.x) atau (u.y, -u.x), pilih yang menjauhi C
+ *   v_perp = d - (d.u)u
+ * sehingga pada tembakan lurus bola putih BERHENTI.
  *
  * Semua argumen dalam SATU ruang koordinat (px layar). Murni fungsi,
  * bisa dites di JVM tanpa Android.
@@ -45,17 +45,28 @@ object ManualAim {
         val cueDist: Float,                // jarak cue -> ghost
         val targetDist: Float,             // jarak target -> pocket
         val valid: Boolean,
-        val reason: String
+        val reason: String,
+        /** jarak bola putih yang menghalangi ke garis bidik, -1 kalau tidak ada */
+        val blockDist: Float = -1f,
+        /** jarak bola penghalang ke jalur target->pocket, -1 kalau tidak ada */
+        val targetBlockDist: Float = -1f
     )
 
     /** Batas sudut potong. Di atas ini secara praktik tidak masuk. */
     const val MAX_CUT = 88f
 
+    /**
+     * Bola penghalang: posisi pusat yang sudah diketahui user.
+     * Dipakai untuk memeriksa apakah jalur bidik atau jalur target terhalang.
+     */
+    data class Blocker(val x: Float, val y: Float)
+
     fun solve(
         cx: Float, cy: Float,
         tx: Float, ty: Float,
         px: Float, py: Float,
-        ballR: Float
+        ballR: Float,
+        blockers: List<Blocker> = emptyList()
     ): Result {
         fun fail(reason: String) = Result(
             cx, cy, tx, ty, cx, cy, px, py, tx, ty, 0f, 0f,
@@ -103,7 +114,6 @@ object ManualAim {
         //   v      = d                          (arah datang bola putih)
         //   v_perp = d - (d·u)·u                (sisa setelah sebagian
         //                                        dipindahkan ke bola target)
-        //   dx     = normalize(v_perp)
         //
         // Konsekuensi penting: pada tembakan LURUS (d == u), v_perp = 0,
         // jadi bola putih BERHENTI (stun). Bukan lanjut ke samping.
@@ -120,7 +130,42 @@ object ManualAim {
             tvy = perpY / perpLen
         }
 
-        val reason = if (cut > MAX_CUT) "cut %.1f° terlalu tipis".format(cut) else ""
+        // ---- penghalang ----
+        // Jalur bidik: dari pusat cue ke pusat ghost. Bola lain dianggap
+        // menghalangi kalau pusatnya lebih dekat dari 2R ke segmen ini
+        // (dua bola bersentuhan saat jarak pusat = 2R).
+        var blockDist = -1f
+        for (bl in blockers) {
+            // abaikan bola target dan bola putih itu sendiri: keduanya
+            // bukan penghalang bagi jalurnya sendiri
+            if (hypot(bl.x - tx, bl.y - ty) < 0.5f * ballR) continue
+            if (hypot(bl.x - cx, bl.y - cy) < 0.5f * ballR) continue
+            val d = pointSegDist(bl.x, bl.y, cx, cy, gx, gy)
+            if (d < 2f * ballR) {
+                val along = hypot(bl.x - cx, bl.y - cy)
+                if (blockDist < 0f || along < blockDist) blockDist = along
+            }
+        }
+
+        // Jalur target -> pocket: sama, tapi mulai dari tepi bola target
+        var targetBlockDist = -1f
+        for (bl in blockers) {
+            if (hypot(bl.x - tx, bl.y - ty) < 0.5f * ballR) continue
+            if (hypot(bl.x - cx, bl.y - cy) < 0.5f * ballR) continue
+            val d = pointSegDist(bl.x, bl.y, kx, ky, px, py)
+            if (d < 2f * ballR) {
+                val along = hypot(bl.x - kx, bl.y - ky)
+                if (targetBlockDist < 0f || along < targetBlockDist) targetBlockDist = along
+            }
+        }
+
+        val reason = when {
+            cut > MAX_CUT -> "cut %.1f° terlalu tipis".format(cut)
+            blockDist > 0f && targetBlockDist > 0f -> "jalur bidik & jalur target terhalang"
+            blockDist > 0f -> "jalur bidik terhalang di %.0f px".format(blockDist)
+            targetBlockDist > 0f -> "jalur target terhalang di %.0f px".format(targetBlockDist)
+            else -> ""
+        }
 
         return Result(
             cx = cx, cy = cy, tx = tx, ty = ty,
@@ -129,7 +174,10 @@ object ManualAim {
             tanX = txv, tanY = tvy,
             cut = cut, aimDeg = aimDeg,
             cueDist = dn, targetDist = un,
-            valid = cut <= MAX_CUT, reason = reason
+            valid = cut <= MAX_CUT && blockDist < 0f,
+            reason = reason,
+            blockDist = blockDist,
+            targetBlockDist = targetBlockDist
         )
     }
 
@@ -143,16 +191,6 @@ object ManualAim {
     ): Pair<Float, Float>? {
         if (pockets.isEmpty()) return null
         return pockets.minByOrNull { (px, py) -> hypot(px - tx, py - ty) }
-    }
-
-    /**
-     * Saran rotasi: berapa derajat bola putih harus digeser sepanjang
-     * lingkaran di sekitar bola target supaya cut jadi 0 (tembakan lurus).
-     * Hanya informasi; tidak dipakai untuk menggambar.
-     */
-    fun straightCueDistance(ballR: Float, targetDist: Float): Float {
-        // jarak cue ideal untuk tembakan lurus = targetDist + 2R (di belakang target)
-        return targetDist + 2f * ballR
     }
 
     /**
@@ -180,4 +218,11 @@ object ManualAim {
         if (t < 0f) t = 0f else if (t > 1f) t = 1f
         return hypot(px - (ax + t * abx), py - (ay + t * aby))
     }
+
+    /**
+     * Titik perhentian bola putih setelah kontak, untuk menggambar
+     * garis "ke mana cue lanjut".
+     */
+    fun stunEnd(r: Result): Pair<Float, Float> =
+        (r.gx + r.tanX * 220f) to (r.gy + r.tanY * 220f)
 }

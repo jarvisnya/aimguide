@@ -19,6 +19,18 @@ class BubbleView(c: Context) : View(c) {
     var onTap: (() -> Unit)? = null
     var onDrag: ((Float, Float) -> Unit)? = null
 
+    /** Tekan lama = buka menu opsi. */
+    var onLongPress: (() -> Unit)? = null
+    var onLongPressEnd: (() -> Unit)? = null
+
+    private val longPressRunnable = Runnable {
+        if (!moved) {
+            longFired = true
+            onLongPress?.invoke()
+        }
+    }
+    private var longFired = false
+
     private val ring = Paint().apply {
         style = Paint.Style.STROKE
         strokeWidth = 5f
@@ -47,20 +59,29 @@ class BubbleView(c: Context) : View(c) {
                 downX = e.rawX; downY = e.rawY
                 lastX = downX; lastY = downY
                 moved = false
+                longFired = false
+                // tekan lama membuka menu; drag membatalkannya
+                removeCallbacks(longPressRunnable)
+                postDelayed(longPressRunnable, 550)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 val dx = e.rawX - lastX
                 val dy = e.rawY - lastY
-                if (Math.abs(e.rawX - downX) > slop || Math.abs(e.rawY - downY) > slop) moved = true
+                if (Math.abs(e.rawX - downX) > slop || Math.abs(e.rawY - downY) > slop) {
+                    if (!moved) removeCallbacks(longPressRunnable)
+                    moved = true
+                }
                 if (moved) {
                     lastX = e.rawX; lastY = e.rawY
                     onDrag?.invoke(dx, dy)
                 }
                 return true
             }
-            MotionEvent.ACTION_UP -> {
-                if (!moved) onTap?.invoke()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(longPressRunnable)
+                if (longFired) onLongPressEnd?.invoke()
+                else if (!moved) onTap?.invoke()
                 return true
             }
         }

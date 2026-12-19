@@ -20,11 +20,20 @@ tidak ada deteksi gambar yang bisa salah.
 
 1. Buka AimGuide → **Mulai mode manual** → izinkan *Display over other apps*
 2. Buka 8 Ball Pool
-3. Tarik tiga lingkaran di atas meja:
+3. Tarik lingkaran di atas meja:
    - **C** (biru) = pusat bola putih
    - **T** (kuning) = pusat bola target
    - **P** (merah) = mulut pocket tujuan
 4. Baca hasil di pojok kiri atas
+
+### Menu opsi (tekan lama bubble)
+
+| Tombol | Fungsi |
+|---|---|
+| `B1`..`B4` | aktif/nonaktifkan bola penghalang. Muncul handle oranye yang bisa digeser. Bola di jalur bidik akan memblokir (garis jadi **TIDAK VALID**), bola di jalur target hanya diberi peringatan. |
+| `LONG` | garis bidik diperpanjang sampai rail (garis hijau putus-putus) |
+| `BANK` | lintasan bola putih setelah kontak + pantulan (garis cyan) |
+| `CLR` | hapus semua bola penghalang |
 
 Yang digambar:
 
@@ -34,7 +43,10 @@ Yang digambar:
 | lingkaran putus-putus hijau | **titik perhentian bidik** — posisi pusat bola putih saat menyentuh bola target |
 | garis kuning `T → P` | jalur bola target ke pocket |
 | titik hijau di tepi bola target | titik kontak |
-| garis putus-putus putih | arah bola putih setelah kontak |
+| garis putih putus-putus | arah bola putih setelah kontak (`stun` kalau berhenti) |
+| garis hijau putus-putus panjang | perpanjangan ke rail (`LONG`) |
+| garis cyan | pantulan (`BANK`) |
+| lingkaran oranye + X | bola penghalang yang menghalangi jalur |
 
 HUD menampilkan `cut`, `bidik` (derajat), jarak `cue→ghost` dan `tgt→pocket`.
 
@@ -69,7 +81,7 @@ bukan menyimpang ke samping. Ini yang digambar sebagai garis putus-putus putih.
 Lihat halaman **[Releases](../../releases)**.
 
 ```bash
-adb install -r AimGuide-v1.1-release.apk
+adb install -r AimGuide-v1.2-release.apk
 ```
 
 Atau unduh di HP lalu buka file APK (izinkan "Install unknown apps").
@@ -147,18 +159,23 @@ default `0.021 × lebar layar`, disimpan lewat `Calib.setHandleRadius`.
 
 - Mode manual: akurasi bergantung ketepatan menaruh C dan T. Radius handle
   menentukan besar ghost ball, jadi harus disesuaikan dengan ukuran bola game.
-- Belum ada penghalang (blocking ball) di mode manual — bola di luar target
-  dianggap tidak ada. Kalau ada bola di jalur, garis tetap digambar.
-- Belum ada bank shot (pantul rail).
+- Bola penghalang harus diaktifkan manual lewat menu (B1..B4), maksimal 4.
+  Kalau ada bola lain di jalur tapi belum ditandai, garis tetap digambar
+  seolah jalur bersih.
+- Pantulan (`BANK`) mengabaikan bola yang dilewati; hanya menghitung rail.
+- Spin (english) tidak dihitung: semua perhitungan mengasumsikan tembakan
+  tanpa spin, sehingga arah bola putih setelah kontak memakai `v_perp`.
 - Mode otomatis: rak bola menempel belum terdeteksi.
 
 ## Test
 
-33 test, semuanya lulus (`./gradlew testDebugUnitTest`):
+58 test, semuanya lulus (`./gradlew testDebugUnitTest`):
 
 | Suite | Isi |
 |---|---|
 | `ManualAimTest` | 16 test: ghost 2R dari target, cut 45°/85°/89°, stun lurus, tangent, pocket vertikal, guard input |
+| `BlockerTest` | 11 test: deteksi bola penghalang di jalur bidik vs jalur target, batas 2R, cue/target tidak dihitung sebagai penghalang |
+| `RaysTest` | 14 test: potong sinar ke 4 rail, pantulan, truncation `maxLen`, segmen tetap di dalam meja |
 | `PipelineTest` | 7 test geometri mode otomatis |
 | `VisionTest` | 8 test kanvas sintetis bergaya frame asli |
 | `RealFrameTest` | 2 test pada JPEG asli; assert cue ball + tidak ada spam false positive |

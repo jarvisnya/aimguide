@@ -17,6 +17,8 @@ import kotlin.math.roundToInt
  *     menggambar garis bertipe NOT_TOUCHABLE)
  *   - drag handle tertangkap penuh tanpa perlu toggle flag full-screen
  *     (toggling terbukti bikin tap hilang / flicker)
+ *
+ * index 0..2 = C, T, P; index 3..6 = bola penghalang B1..B4
  */
 class HandleView(
     c: Context,
@@ -28,14 +30,16 @@ class HandleView(
     var onDragEnd: (() -> Unit)? = null
 
     private val label = when (index) {
-        0 -> "C"
-        1 -> "T"
-        else -> "P"
+        AimState.CUE -> "C"
+        AimState.TGT -> "T"
+        AimState.POCKET -> "P"
+        else -> "B${index - AimState.BLOCKER_FIRST + 1}"
     }
     private val ringColor = when (index) {
-        0 -> Color.parseColor("#4FC3F7")
-        1 -> Color.parseColor("#FFC400")
-        else -> Color.parseColor("#FF5252")
+        AimState.CUE -> Color.parseColor("#4FC3F7")
+        AimState.TGT -> Color.parseColor("#FFC400")
+        AimState.POCKET -> Color.parseColor("#FF5252")
+        else -> Color.parseColor("#FF7043")
     }
 
     private val ring = Paint().apply {
@@ -51,15 +55,13 @@ class HandleView(
     }
     private val txt = Paint().apply {
         color = Color.WHITE
-        textSize = 30f
+        textSize = 26f
         isAntiAlias = true
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         setShadowLayer(6f, 0f, 0f, Color.BLACK)
     }
 
-    private var downRawX = 0f
-    private var downRawY = 0f
     private var lastRawX = 0f
     private var lastRawY = 0f
 
@@ -78,14 +80,13 @@ class HandleView(
         // tanda titik tengah yang presisi
         canvas.drawCircle(cx, cy, 4f, ring)
 
-        canvas.drawText(label, cx, cy - r + 44f, txt)
+        canvas.drawText(label, cx, cy - r + 38f, txt)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downRawX = e.rawX; downRawY = e.rawY
-                lastRawX = downRawX; lastRawY = downRawY
+                lastRawX = e.rawX; lastRawY = e.rawY
                 state.active = index
                 return true
             }
@@ -105,16 +106,5 @@ class HandleView(
             }
         }
         return false
-    }
-
-    /** Posisi window dihitung dari titik logis dikurangi setengah ukuran. */
-    fun windowX(): Int {
-        val (x, _) = state.posOf(index)
-        return (x - width / 2f).roundToInt()
-    }
-
-    fun windowY(): Int {
-        val (_, y) = state.posOf(index)
-        return (y - height / 2f).roundToInt()
     }
 }
