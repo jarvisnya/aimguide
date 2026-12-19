@@ -6,22 +6,43 @@ garis bidik di atas game. Pola sama seperti app screen-recorder.
 
 Tanpa input injection. Tanpa root. Tanpa permission INTERNET.
 
-## Build
+## Download APK (siap install)
+
+[**Releases → v1.0**](https://github.com/jarvisnya/aimguide/releases/tag/v1.0)
+
+| File | Ukuran | Keterangan |
+|---|---|---|
+| `AimGuide-v1.0-release.apk` | 47 KB | signed v2, R8 minified |
+| `AimGuide-v1.0-debug.apk` | 892 KB | debug |
 
 ```bash
-cd "D:/AI/Hermes/8 Ball Poll Proyek"
-./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-./gradlew assembleRelease      # release unsigned, minify + shrink
-./gradlew testDebugUnitTest    # 12 unit test (Vision + Pipeline)
+adb install -r AimGuide-v1.0-release.apk
+```
+
+Atau unduh di HP lalu buka file APK (izinkan "Install unknown apps").
+
+Signature SHA-256: `2d77b2bd348f3988fc56f635721c34920151ac839d92a6c5646405c314fb7355`
+
+## Build dari source
+
+```bash
+./gradlew testDebugUnitTest    # 17 test
+./gradlew assembleDebug
+./gradlew assembleRelease      # butuh keystore.properties
 ```
 
 Kebutuhan: JDK 17+, Android SDK platform 36, build-tools 36.0.0.
-`sdk.dir` sudah diisi di `local.properties`.
 
-## Install
+### Signing
 
-```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+`keystore.properties` **tidak** ada di repo (gitignored). Tanpa file itu
+`assembleRelease` tetap jalan tapi menghasilkan APK unsigned. Formatnya:
+
+```properties
+storeFile=/path/ke/aimguide.jks
+storePassword=...
+keyAlias=aimguide
+keyPassword=...
 ```
 
 ## Pakai
@@ -117,7 +138,7 @@ Semua konstanta di `Vision.kt` berasal dari pengukuran, bukan tebakan:
 
 ## Test
 
-15 test, semuanya lulus (`./gradlew testDebugUnitTest`):
+17 test, semuanya lulus (`./gradlew testDebugUnitTest`):
 
 | Suite | Isi |
 |---|---|
