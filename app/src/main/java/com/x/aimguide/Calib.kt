@@ -33,6 +33,24 @@ object Calib {
         prefs(ctx).edit().putString(Config.K_POCKETS, raw).apply()
     }
 
+    // ---- Mode MANUAL ----
+
+    /**
+     * Radius lingkaran yang digambar user untuk bola putih dan bola target.
+     * Skala linear terhadap lebar layar supaya konsisten di device lain.
+     * Default: 0.021 * lebar layar (di 1600 px -> 33.6 px, cocok dengan
+     * radius bola terukur 14.5 px pada frame 1600x720 bila capture 1x).
+     */
+    fun handleRadius(ctx: Context, screenW: Int): Float {
+        val stored = prefs(ctx).getFloat("key_handle_r", -1f)
+        if (stored > 0f) return stored
+        return (screenW * 0.021f).coerceAtLeast(18f)
+    }
+
+    fun setHandleRadius(ctx: Context, r: Float) {
+        prefs(ctx).edit().putFloat("key_handle_r", r).apply()
+    }
+
     /** Pocket di ruang layar untuk ukuran layar tertentu. */
     fun pocketsScreen(ctx: Context, screenW: Int, screenH: Int): List<Pair<Float, Float>> =
         pocketsNorm(ctx).map { (x, y) -> x * screenW to y * screenH }
